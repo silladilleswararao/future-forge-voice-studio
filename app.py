@@ -28,31 +28,36 @@ EXPRESSIONS = {
         "label": "YouTube Explainer (Clear, Engaging & Natural)",
         "rate": "+2%",
         "pitch": "+1Hz",
-        "pause_ms": 350
+        "pause_ms": 350,
+        "preview": "Hey there! Today we are breaking down how this works in simple steps."
     },
     "storyteller": {
         "label": "Dramatic Storyteller (Expressive & Immersive)",
         "rate": "-6%",
         "pitch": "-2Hz",
-        "pause_ms": 550
+        "pause_ms": 550,
+        "preview": "Behind the heavy iron door... a quiet secret was waiting to be told."
     },
     "horror": {
         "label": "Horror & Dark Suspense (Slow, Deep & Tense)",
         "rate": "-15%",
         "pitch": "-8Hz",
-        "pause_ms": 750
+        "pause_ms": 750,
+        "preview": "Do not look behind you... the footsteps just stopped right outside."
     },
     "emotional": {
         "label": "Emotional & Heartfelt (Soft, Warm & Feeling)",
         "rate": "-10%",
         "pitch": "-1Hz",
-        "pause_ms": 600
+        "pause_ms": 600,
+        "preview": "Sometimes the smallest moments stay with us longer than we ever expect."
     },
     "energetic": {
         "label": "High-Energy Hook / Action (Fast & Punchy)",
         "rate": "+10%",
         "pitch": "+3Hz",
-        "pause_ms": 250
+        "pause_ms": 250,
+        "preview": "Wait until you see what happens next—you will not believe this!"
     }
 }
 
@@ -80,8 +85,10 @@ HTML_PAGE = """
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
     .tip { font-size: 12.5px; color: #94a3b8; margin-top: 6px; }
-    button { margin-top: 20px; padding: 14px 22px; border: none; border-radius: 8px; background: linear-gradient(90deg, #0284c7, #2563eb); color: white; font-size: 16px; font-weight: 600; cursor: pointer; width: 100%; }
-    button:hover { opacity: 0.92; }
+    .btn-preview { margin-top: 10px; padding: 9px 14px; border: 1px solid #38bdf8; border-radius: 8px; background: #0f172a; color: #38bdf8; font-size: 13.5px; font-weight: 600; cursor: pointer; width: 100%; }
+    .btn-preview:hover { background: #1e293b; }
+    .btn-main { margin-top: 20px; padding: 14px 22px; border: none; border-radius: 8px; background: linear-gradient(90deg, #0284c7, #2563eb); color: white; font-size: 16px; font-weight: 600; cursor: pointer; width: 100%; }
+    .btn-main:hover { opacity: 0.92; }
     #status { margin-top: 12px; color: #fbbf24; font-size: 14px; min-height: 20px; }
     audio { width: 100%; margin-top: 14px; }
     a.dl { display: inline-block; margin-top: 10px; padding: 10px 16px; background: #1e293b; border: 1px solid #38bdf8; border-radius: 8px; color: #38bdf8; font-weight: 600; text-decoration: none; font-size: 14px; }
@@ -90,7 +97,7 @@ HTML_PAGE = """
 <body>
   <div class="card">
     <h1>Future Forge — Expressive Voice Studio</h1>
-    <p class="sub">Generate natural storytelling, horror suspense, emotional, and YouTube explainer voiceovers.</p>
+    <p class="sub">Preview any voice and mood first, then generate your full voiceover MP3.</p>
 
     <label for="script">1. Paste Your Script</label>
     <textarea id="script" placeholder="Write your story or explainer script here...&#10;&#10;Use separate lines or '...' where you want natural breathing pauses!"></textarea>
@@ -104,6 +111,7 @@ HTML_PAGE = """
             <option value="{{ v.id }}">{{ v.name }}</option>
           {% endfor %}
         </select>
+        <button type="button" class="btn-preview" onclick="previewVoice()">Preview Selected Voice</button>
       </div>
 
       <div>
@@ -116,20 +124,43 @@ HTML_PAGE = """
       </div>
     </div>
 
-    <button onclick="generateVoice()">Generate Expressive Voiceover (MP3)</button>
+    <button type="button" class="btn-main" onclick="generateVoice()">Generate Full Voiceover (MP3)</button>
     <div id="status"></div>
     <audio id="player" controls style="display:none;"></audio>
     <a id="downloadLink" class="dl" style="display:none;">Download Voiceover MP3</a>
   </div>
 
   <script>
+    async function previewVoice() {
+      const voice = document.getElementById("voice").value;
+      const style = document.getElementById("style").value;
+      const status = document.getElementById("status");
+      status.textContent = "Loading quick voice preview...";
+      try {
+        const res = await fetch("/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voice, style })
+        });
+        const data = await res.json();
+        if (data.error) { status.textContent = data.error; return; }
+        status.textContent = "Playing preview. Click 'Generate Full Voiceover' when ready.";
+        const player = document.getElementById("player");
+        player.src = data.url;
+        player.style.display = "block";
+        player.play();
+      } catch (e) {
+        status.textContent = "Could not load preview. Please try again.";
+      }
+    }
+
     async function generateVoice() {
       const text = document.getElementById("script").value.trim();
       const voice = document.getElementById("voice").value;
       const style = document.getElementById("style").value;
       const status = document.getElementById("status");
       if (!text) { status.textContent = "Please paste your script first."; return; }
-      status.textContent = "Generating expressive voiceover...";
+      status.textContent = "Generating full expressive voiceover...";
       try {
         const res = await fetch("/generate", {
           method: "POST",
@@ -159,6 +190,29 @@ HTML_PAGE = """
 @app.route("/")
 def index():
     return render_template_string(HTML_PAGE, voices=VOICES, styles=EXPRESSIONS)
+
+@app.route("/preview", methods=["POST"])
+def preview():
+    data = request.get_json() or {}
+    voice = data.get("voice", "en-US-AndrewMultilingualNeural")
+    style_key = data.get("style", "explainer")
+    style = EXPRESSIONS.get(style_key, EXPRESSIONS["explainer"])
+    sample_text = style["preview"]
+
+    filename = f"preview_{uuid.uuid4().hex}.mp3"
+    filepath = os.path.join(OUTPUT_DIR, filename)
+
+    async def _tts():
+        communicate = edge_tts.Communicate(
+            sample_text,
+            voice,
+            rate=style["rate"],
+            pitch=style["pitch"]
+        )
+        await communicate.save(filepath)
+
+    asyncio.run(_tts())
+    return jsonify({"url": f"/audio/{filename}"})
 
 @app.route("/generate", methods=["POST"])
 def generate():
